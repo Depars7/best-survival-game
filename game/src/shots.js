@@ -1,0 +1,156 @@
+// Staged scenes for the screenshots: the same game, the same renderer, only
+// the setup is scripted — exactly the mechanism the kit's starter uses
+// (`?shot=name&seed=N`). The frame is frozen (no simulation advance) so the
+// capture is stable, but every pixel comes from the game's own render path.
+import { DAY_LENGTH } from './config.js';
+import { addItem } from './inventory.js';
+import { createWolf } from './enemies.js';
+import { phaseFor } from './main.js';
+
+function give(game, items) {
+  for (const [id, n] of Object.entries(items)) addItem(game.inv, id, n);
+}
+
+function place(game, kind, dx, dy, hp) {
+  const b = { kind, x: game.player.x + dx, y: game.player.y + dy, hp: hp ?? (kind === 'wall' ? 60 : 1) };
+  game.buildings.push(b);
+  return b;
+}
+
+function wolfAt(game, dx, dy, state, hp) {
+  const w = createWolf(game.player.x + dx, game.player.y + dy);
+  w.state = state;
+  if (hp !== undefined) w.hp = hp;
+  game.wolves.push(w);
+  return w;
+}
+
+function embers(game, x, y, n) {
+  for (let i = 0; i < n; i++) {
+    game.particles.push({
+      x: x + (i % 3 - 1) * 8,
+      y: y - 6 - (i % 4) * 4,
+      vx: 0,
+      vy: -12,
+      life: 1,
+      maxLife: 1,
+      size: 3,
+      color: i % 2 ? '#ffd23c' : '#ff9a3c',
+    });
+  }
+}
+
+const SHOTS = {
+  // Cover: bright midday. Player mid-swing at a pine, campfire + walls + spike
+  // built, a wolf stalking in from the right, full HUD. The player moves
+  // FIRST — the camp and the wolf are staged around the final position so
+  // everything is in frame.
+  day(game) {
+    game.cycleT = 0.25 * DAY_LENGTH;
+    game.dayNumber = 1;
+    give(game, { wood: 14, stone: 9, berry: 6, meat: 1, axe: 1, torch: 1 });
+    game.hasAxe = true;
+    game.hasTorch = true;
+    const tree = game.world.nodes.find((n) => n.kind === 'tree' && n.alive);
+    if (tree) {
+      game.player.x = tree.x - 52;
+      game.player.y = tree.y + 26;
+      game.player.swingT = 0.25;
+      game.player.facing = 1;
+      game.aimAngle = Math.atan2(tree.y - game.player.y, tree.x - game.player.x);
+    }
+    place(game, 'campfire', 130, -70);
+    place(game, 'wall', 190, -10);
+    place(game, 'wall', 190, 50);
+    place(game, 'spike', 230, 90);
+    embers(game, game.player.x + 130, game.player.y - 70, 6);
+    wolfAt(game, 330, -110, 'stalk');
+    game.floats.push({ text: '+2 Wood', x: game.player.x + 40, y: game.player.y - 46, life: 1.4, maxLife: 1.8, color: '#9ec98a' });
+    game.toasts.push({ text: 'Gather wood & stone — craft a campfire before dark', life: 3.5, color: '#f5eeda' });
+    game.objective = 'Day 1 — Gather wood & stone. Craft a campfire before dark (C).';
+  },
+
+  // Night: campfire glow, three wolves closing in, torch lit, HUD worn down.
+  night(game) {
+    game.cycleT = 0.85 * DAY_LENGTH;
+    game.dayNumber = 1;
+    game.player.hp = 78;
+    game.player.hunger = 62;
+    give(game, { wood: 6, stone: 4, berry: 2, meat: 2, axe: 1, torch: 1, bandage: 1 });
+    game.hasAxe = true;
+    game.hasTorch = true;
+    place(game, 'campfire', 70, -50);
+    place(game, 'wall', -60, -90);
+    embers(game, game.player.x + 70, game.player.y - 50, 8);
+    wolfAt(game, 150, 60, 'attack', 45).biteT = 0.4;
+    wolfAt(game, -190, 120, 'chase', 30);
+    wolfAt(game, 260, -160, 'chase', 45);
+    game.toasts.push({ text: 'Night falls — the gloomwolves hunt!', life: 3.5, color: '#ffb62e' });
+    game.objective = 'Night 1 of 3 — survive till dawn. Firelight keeps wolves off.';
+  },
+
+  // Dusk: the crafting panel open on the campfire recipe, wolf silhouette far off.
+  craft(game) {
+    game.cycleT = 0.66 * DAY_LENGTH;
+    game.dayNumber = 1;
+    give(game, { wood: 11, stone: 7, berry: 4, axe: 1 });
+    game.hasAxe = true;
+    place(game, 'campfire', 110, 40);
+    embers(game, game.player.x + 110, game.player.y + 40, 6);
+    wolfAt(game, -330, -180, 'stalk');
+    game.craftOpen = true;
+    game.craftSelected = 3; // campfire
+    game.toasts.push({ text: 'Crafted Wooden Axe', life: 3.5, color: '#9ec98a' });
+    game.objective = 'Dusk — craft what you need before dark. (C to close)';
+  },
+
+  // Rainy day 2: mining a rock, fortifications up, a wolf in the treeline.
+  storm(game) {
+    game.cycleT = 0.35 * DAY_LENGTH;
+    game.dayNumber = 2;
+    game.player.hunger = 71;
+    give(game, { wood: 8, stone: 12, berry: 3, meat: 1, axe: 1, torch: 1 });
+    game.hasAxe = true;
+    game.hasTorch = true;
+    const rock = game.world.nodes.find((n) => n.kind === 'rock' && n.alive);
+    if (rock) {
+      game.player.x = rock.x - 54;
+      game.player.y = rock.y + 24;
+      game.player.swingT = 0.28;
+      game.player.facing = 1;
+      game.aimAngle = Math.atan2(rock.y - game.player.y, rock.x - game.player.x);
+    }
+    place(game, 'campfire', -120, -80);
+    place(game, 'wall', -60, -120);
+    place(game, 'wall', -60, -60);
+    place(game, 'spike', 40, -140);
+    embers(game, game.player.x - 120, game.player.y - 80, 5);
+    wolfAt(game, -320, 60, 'stalk');
+    game.rain.active = true;
+    game.rain.drops = Array.from({ length: 130 }, (_, i) => ({
+      x: (i * 137) % 1280,
+      y: (i * 89) % 800,
+      speed: 520,
+    }));
+    game.toasts.push({ text: 'Rain — the wolves use it as cover. Stay sharp.', life: 3.5, color: '#b9c8e8' });
+    game.objective = 'Day 2 — the rain hides the wolves. Keep gathering.';
+  },
+};
+
+/** Stage `name` on a fresh game and freeze the simulation for capture. */
+export function applyShot(game, name) {
+  const setup = SHOTS[name];
+  if (!setup) return false;
+  game.state = 'playing';
+  game.time = 12; // fixed clock: sway, flames and the dial are deterministic
+  setup(game);
+  game.phase = phaseFor(game.cycleT); // lighting + clock label follow the staged time
+  game.frozen = true;
+  game.camX = game.player.x; // camera centre model
+  game.camY = game.player.y;
+  return true;
+}
+
+export function shotNames() {
+  return Object.keys(SHOTS);
+}
