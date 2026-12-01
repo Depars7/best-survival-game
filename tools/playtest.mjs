@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { statSync, mkdirSync } from 'node:fs';
 import { launch, sleep } from './cdp.mjs';
 import { ZOOM, VIEW_W, VIEW_H } from '../game/src/render.js';
+import { TILE } from '../game/src/config.js';
 
 const MODE = process.argv[2] ?? 'play';
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -96,6 +97,19 @@ async function main() {
         await sleep(1600);
         const st = await cdp.evaluate(`(() => { const g = window.__emberwild.game; return { frozen: g.frozen, state: g.state, phase: g.phase, enemies: g.enemies.length, buildings: g.buildings.length, wood: g.inv.slots.reduce((a, s) => a + (s && s.id === 'wood' ? s.count : 0), 0) }; })()`);
         check(`shot ${shot}: frozen staged scene`, st.frozen === true && st.state === 'playing', JSON.stringify(st));
+        if (shot === 'day') {
+          // Round 3: the cover must show the scorched flats AND the meadow
+          // in one frame — count the tiles inside the camera view.
+          const mix = await cdp.evaluate(`(() => { const g = window.__emberwild.game; const hw = ${VIEW_W} / 2 / ${ZOOM}; const hh = ${VIEW_H} / 2 / ${ZOOM}; const tx0 = Math.max(0, Math.floor((g.camX - hw) / ${TILE})); const tx1 = Math.min(g.world.width - 1, Math.floor((g.camX + hw) / ${TILE})); const ty0 = Math.max(0, Math.floor((g.camY - hh) / ${TILE})); const ty1 = Math.min(g.world.height - 1, Math.floor((g.camY + hh) / ${TILE})); let scorched = 0, meadow = 0, other = 0; for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) { const t = g.world.tiles[ty * g.world.width + tx]; if (t === 7 || t === 8) scorched++; else if (t === 0 || t === 1) meadow++; else other++; } const total = scorched + meadow + other; return { scorched, meadow, total }; })()`);
+          const sPct = mix.total ? mix.scorched / mix.total : 0;
+          const mPct = mix.total ? mix.meadow / mix.total : 0;
+          check('shot day: scorched + meadow both in frame', sPct >= 0.15 && mPct >= 0.15, `scorched=${(sPct * 100).toFixed(0)}% meadow=${(mPct * 100).toFixed(0)}%`);
+        }
+        if (shot === 'craft') {
+          // Round 3: weather the dossier never showed — rain must be on.
+          const raining = await cdp.evaluate(`window.__emberwild.game.rain.active === true`);
+          check('shot craft: rain active (weather)', raining === true);
+        }
         const path = `${SHOTS_DIR}/${name}.jpg`;
         await cdp.screenshot(path, 85);
         const size = statSync(path).size;

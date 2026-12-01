@@ -41,23 +41,38 @@ function embers(game, x, y, n) {
 }
 
 const SHOTS = {
-  // Cover: bright midday. Player mid-swing at a pine, campfire + walls + spike
-  // built, a wolf stalking in from the right, full HUD. The player moves
+  // Cover: bright midday ON THE SCORCHED FLATS. The player gathers ember
+  // from a crystal at the flats' north-west edge, so the frame holds dark
+  // ash on one side and green meadow on the other — the second biome the
+  // round-2 dossier only mentioned in text. Campfire + walls + spike built,
+  // a wolf stalking in from the green side, full HUD. The player moves
   // FIRST — the camp and the wolf are staged around the final position so
   // everything is in frame.
   day(game) {
     game.cycleT = 0.25 * DAY_LENGTH;
     game.dayNumber = 1;
-    give(game, { wood: 14, stone: 9, berry: 6, meat: 1, axe: 1, torch: 1 });
+    give(game, { wood: 14, stone: 9, berry: 6, meat: 1, ember: 4, axe: 1, torch: 1 });
     game.hasAxe = true;
     game.hasTorch = true;
-    const tree = game.world.nodes.find((n) => n.kind === 'tree' && n.alive);
-    if (tree) {
-      game.player.x = tree.x - 52;
-      game.player.y = tree.y + 26;
+    // The ember crystal nearest the flats' north-west edge (tile 40,30):
+    // the frame then shows scorched ground beside the meadow.
+    const target = { x: 40 * 48, y: 30 * 48 };
+    let crystal = null;
+    let bestD = Infinity;
+    for (const n of game.world.nodes) {
+      if (n.kind !== 'embercrystal' || !n.alive) continue;
+      const d = (n.x - target.x) ** 2 + (n.y - target.y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        crystal = n;
+      }
+    }
+    if (crystal) {
+      game.player.x = crystal.x - 52;
+      game.player.y = crystal.y + 26;
       game.player.swingT = 0.25;
       game.player.facing = 1;
-      game.aimAngle = Math.atan2(tree.y - game.player.y, tree.x - game.player.x);
+      game.aimAngle = Math.atan2(crystal.y - game.player.y, crystal.x - game.player.x);
     }
     place(game, 'campfire', 130, -70);
     place(game, 'wall', 190, -10);
@@ -65,9 +80,9 @@ const SHOTS = {
     place(game, 'spike', 230, 90);
     embers(game, game.player.x + 130, game.player.y - 70, 6);
     enemyAt(game, 'wolf', 330, -110, 'stalk');
-    game.floats.push({ text: '+2 Wood', x: game.player.x + 40, y: game.player.y - 46, life: 1.4, maxLife: 1.8, color: '#9ec98a' });
-    game.toasts.push({ text: 'Gather wood & stone — craft a campfire before dark', life: 3.5, color: '#f5eeda' });
-    game.objective = 'Day 1 — Gather wood & stone. Craft a campfire before dark (C).';
+    game.floats.push({ text: '+2 Ember Shard', x: game.player.x + 40, y: game.player.y - 46, life: 1.4, maxLife: 1.8, color: '#9ec98a' });
+    game.toasts.push({ text: 'The scorched flats — ember crystals glint.', life: 3.5, color: '#ffcf5c' });
+    game.objective = 'Day 1 — Gather ember in the scorched flats. Craft a campfire before dark (C).';
   },
 
   // Night 3: the full round-2 menagerie — the alpha, two pups, a spitter and
@@ -93,6 +108,8 @@ const SHOTS = {
   },
 
   // Dusk: the crafting panel open on the campfire recipe, wolf silhouette far off.
+  // Weather the dossier never showed: steady rain over the dusk world.
+  // The frame is frozen, so the drops are placed deterministically.
   craft(game) {
     game.cycleT = 0.66 * DAY_LENGTH;
     game.dayNumber = 1;
@@ -101,6 +118,12 @@ const SHOTS = {
     place(game, 'campfire', 110, 40);
     embers(game, game.player.x + 110, game.player.y + 40, 6);
     enemyAt(game, 'wolf', -330, -180, 'stalk');
+    game.rain.active = true;
+    game.rain.drops = Array.from({ length: 130 }, (_, i) => ({
+      x: (i * 389) % 1280,
+      y: (i * 271) % 800,
+      speed: 520,
+    }));
     game.craftOpen = true;
     game.craftSelected = 3; // campfire
     game.toasts.push({ text: 'Crafted Wooden Axe', life: 3.5, color: '#9ec98a' });
