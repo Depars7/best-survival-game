@@ -89,18 +89,18 @@ async function main() {
         ['1-day', 'day'],
         ['2-night', 'night'],
         ['3-craft', 'craft'],
-        ['4-storm', 'storm'],
+        ['4-snow', 'snow'],
       ];
       for (const [name, shot] of shots) {
         await cdp.send('Page.navigate', { url: `http://127.0.0.1:8931/index.html?shot=${shot}&seed=1` });
         await sleep(1600);
-        const st = await cdp.evaluate(`(() => { const g = window.__emberwild.game; return { frozen: g.frozen, state: g.state, phase: g.phase, wolves: g.wolves.length, buildings: g.buildings.length, wood: g.inv.slots.reduce((a, s) => a + (s && s.id === 'wood' ? s.count : 0), 0) }; })()`);
+        const st = await cdp.evaluate(`(() => { const g = window.__emberwild.game; return { frozen: g.frozen, state: g.state, phase: g.phase, enemies: g.enemies.length, buildings: g.buildings.length, wood: g.inv.slots.reduce((a, s) => a + (s && s.id === 'wood' ? s.count : 0), 0) }; })()`);
         check(`shot ${shot}: frozen staged scene`, st.frozen === true && st.state === 'playing', JSON.stringify(st));
         const path = `${SHOTS_DIR}/${name}.jpg`;
         await cdp.screenshot(path, 85);
         const size = statSync(path).size;
         check(`shot ${shot}: file ≤256 KiB`, size <= 262144, `${size} bytes`);
-        console.log(`      ${path} (${size} B) wolves=${st.wolves} buildings=${st.buildings} wood=${st.wood}`);
+        console.log(`      ${path} (${size} B) enemies=${st.enemies} buildings=${st.buildings} wood=${st.wood}`);
       }
       check('no console errors across shots', cdp.consoleErrors.length === 0, cdp.consoleErrors.join(' | '));
       const external = cdp.requests.filter((u) => !u.startsWith('http://127.0.0.1:8931'));
@@ -165,6 +165,14 @@ async function main() {
     const stone = await gather('rock', 'stone', 6, 5);
     check('mining rocks yields stone (6+)', stone >= 6, `stone=${stone}`);
 
+    // Round 2: walk north into the snowfield and gather its resources.
+    const frostwood = await gather('frostpine', 'frostwood', 4, 4);
+    check('chopping a frost pine yields frostwood (4+)', frostwood >= 4, `frostwood=${frostwood}`);
+    const seenSnow = await cdp.evaluate(`window.__emberwild.game.seenBiomes.snow === true`);
+    check('walking into the snowfield announces the biome', seenSnow === true);
+    const ice = await gather('icerock', 'ice', 2, 5);
+    check('mining an ice rock yields ice (2+)', ice >= 2, `ice=${ice}`);
+
     // Craft an axe: open panel with C, click the axe row.
     await cdp.tapKey('KeyC', 'c', 67);
     await sleep(300);
@@ -175,6 +183,17 @@ async function main() {
     const axe = await cdp.evaluate(`(() => { const g = window.__emberwild.game; return { axe: g.inv.slots.reduce((a, s) => a + (s && s.id === 'axe' ? s.count : 0), 0), hasAxe: g.hasAxe }; })()`);
     check('crafted the Wooden Axe by clicking its recipe', axe.axe === 1 && axe.hasAxe === true, JSON.stringify(axe));
     await cdp.screenshot(`${ROOT}tools/play-craft.jpg`, 85);
+
+    // Round 2: craft a frost salve (row 9) and use it with key 5.
+    await cdp.click(1104, 618); // frost salve row (row 9)
+    await sleep(300);
+    const salve = await invCount('frostSalve');
+    check('crafted a Frost Salve from ice + berry', salve === 1, `frostSalve=${salve}`);
+    await cdp.evaluate(`window.__emberwild.game.player.hp = 50`);
+    await cdp.tapKey('Digit5', '5', 53);
+    await sleep(300);
+    const hpAfterSalve = await cdp.evaluate(`window.__emberwild.game.player.hp`);
+    check('frost salve (key 5) heals 40 HP [HOOK set hp=50]', hpAfterSalve >= 89 && hpAfterSalve <= 92, `hp=${hpAfterSalve}`);
 
     // Craft a campfire: the panel stays open after the axe craft, so click
     // the campfire row (row 3) directly — no C tap (that would CLOSE it).
@@ -189,11 +208,25 @@ async function main() {
     const placed = await cdp.evaluate(`(() => { const g = window.__emberwild.game; return { n: g.buildings.length, kind: g.buildings[0]?.kind }; })()`);
     check('campfire placed in the world', placed.n === 1 && placed.kind === 'campfire', JSON.stringify(placed));
 
+    // Round 2: craft a frostwood wall (row 8) and place it 100 px right of the player.
+    await cdp.tapKey('KeyC', 'c', 67);
+    await sleep(300);
+    await cdp.click(1104, 566); // frostwood wall row (row 8)
+    await sleep(300);
+    const placingWall = await cdp.evaluate(`window.__emberwild.game.placing`);
+    check('frostwood wall craft enters placement mode', placingWall === 'frostwall', `placing=${placingWall}`);
+    const wallSpot = await cdp.evaluate(`(() => { const g = window.__emberwild.game; return { x: g.player.x + 100, y: g.player.y }; })()`);
+    const wallScreen = await screenPosOf(cdp, wallSpot.x, wallSpot.y);
+    await cdp.click(wallScreen.x, wallScreen.y);
+    await sleep(300);
+    const wallPlaced = await cdp.evaluate(`(() => { const g = window.__emberwild.game; return g.buildings.map((b) => ({ kind: b.kind, hp: b.hp })); })()`);
+    check('frostwood wall placed with 100 HP', wallPlaced.some((b) => b.kind === 'frostwall' && b.hp === 100), JSON.stringify(wallPlaced));
+
     // HOOK: jump the clock to dusk, then let the night arrive naturally.
     await cdp.evaluate(`window.__emberwild.game.cycleT = 0.61 * 150`);
     await sleep(2500);
-    const duskWolves = await cdp.evaluate(`window.__emberwild.game.wolves.length`);
-    check('dusk spawns the wolf pack [HOOK clock jump to dusk]', duskWolves >= 3, `wolves=${duskWolves}`);
+    const duskEnemies = await cdp.evaluate(`window.__emberwild.game.enemies.length`);
+    check('dusk spawns the wolf pack [HOOK clock jump to dusk]', duskEnemies >= 3, `enemies=${duskEnemies}`);
     await cdp.evaluate(`window.__emberwild.game.cycleT = 0.74 * 150`);
     await sleep(2000);
     const phase = await cdp.evaluate(`window.__emberwild.game.phase`);
@@ -209,7 +242,7 @@ async function main() {
     let slain = 0;
     const fightT0 = Date.now();
     while (Date.now() - fightT0 < 40000) {
-      const w = await cdp.evaluate(`(() => { const g = window.__emberwild.game; const alive = g.wolves.filter(w => !w.dead); if (!alive.length) return null; alive.sort((a, b) => Math.hypot(a.x - g.player.x, a.y - g.player.y) - Math.hypot(b.x - g.player.x, b.y - g.player.y)); const w0 = alive[0]; return { x: w0.x, y: w0.y, d: Math.hypot(w0.x - g.player.x, w0.y - g.player.y), slain: g.stats.wolvesSlain, hp: g.player.hp }; })()`);
+      const w = await cdp.evaluate(`(() => { const g = window.__emberwild.game; const alive = g.enemies.filter(w => !w.dead); if (!alive.length) return null; alive.sort((a, b) => Math.hypot(a.x - g.player.x, a.y - g.player.y) - Math.hypot(b.x - g.player.x, b.y - g.player.y)); const w0 = alive[0]; return { x: w0.x, y: w0.y, d: Math.hypot(w0.x - g.player.x, w0.y - g.player.y), slain: g.stats.foesSlain, hp: g.player.hp }; })()`);
       if (!w) break;
       slain = w.slain;
       if (slain >= 1) break;
@@ -225,10 +258,47 @@ async function main() {
       }
       await sleep(250);
     }
-    check('killed a wolf with axe swings at night', slain >= 1, `wolvesSlain=${slain}`);
+    check('killed a wolf with axe swings at night', slain >= 1, `foesSlain=${slain}`);
     const meat = await cdp.evaluate(`(() => { const g = window.__emberwild.game; return g.inv.slots.reduce((a, s) => a + (s && s.id === 'meat' ? s.count : 0), 0); })()`);
     check('dead wolf drops raw meat', meat >= 2, `meat=${meat}`);
     await cdp.screenshot(`${ROOT}tools/play-fight.jpg`, 85);
+
+    // Round 2: new enemy kinds, spawned through the debug hook (the night-1
+    // pack is wolves-only by design, so the new kinds are exercised directly).
+    // A pup at close range: one axe swing kills it (20 HP), drops 1 meat.
+    await cdp.evaluate(`window.__emberwild.game.player.hp = 100`);
+    await cdp.evaluate(`window.__emberwild.spawn('pup', 70, 0)`);
+    let pupSlain = false;
+    const pupT0 = Date.now();
+    while (Date.now() - pupT0 < 15000) {
+      const s = await cdp.evaluate(`(() => { const g = window.__emberwild.game; const alive = g.enemies.filter((e) => !e.dead && e.kind === 'pup'); const near = alive.length ? alive[0] : null; return { slain: g.stats.foesSlain, pup: near ? { x: near.x, y: near.y, d: Math.hypot(near.x - g.player.x, near.y - g.player.y) } : null }; })()`);
+      if (s.slain >= 2) { pupSlain = true; break; }
+      if (s.pup && s.pup.d < 80) await swingAt(cdp, s.pup.x, s.pup.y, 1);
+      await sleep(250);
+    }
+    check('a gloompup can be killed with axe swings [HOOK spawned]', pupSlain === true);
+    const meatAfterPup = await cdp.evaluate(`(() => { const g = window.__emberwild.game; return g.inv.slots.reduce((a, s) => a + (s && s.id === 'meat' ? s.count : 0), 0); })()`);
+    check('dead pup drops 1 raw meat (wolf 2 + pup 1 = 3)', meatAfterPup >= 3, `meat=${meatAfterPup}`);
+
+    // A spitter 220 px away (inside its 150–280 spit band, away from the
+    // fire): it lobs a glob within its 2.6 s cooldown.
+    await cdp.evaluate(`window.__emberwild.game.player.hp = 100`);
+    const sp = await cdp.evaluate(`(() => { const g = window.__emberwild.game; const fire = g.buildings.find((b) => b.kind === 'campfire'); const a = fire ? Math.atan2(g.player.y - fire.y, g.player.x - fire.x) : 0; return { dx: Math.cos(a) * 220, dy: Math.sin(a) * 220 }; })()`);
+    await cdp.evaluate(`window.__emberwild.spawn('spitter', ${sp.dx}, ${sp.dy})`);
+    let spits = 0;
+    const spitT0 = Date.now();
+    while (Date.now() - spitT0 < 12000) {
+      spits = await cdp.evaluate(`window.__emberwild.game.stats.spits`);
+      if (spits >= 1) break;
+      await sleep(500);
+    }
+    check('a spitter lobs a glob at range [HOOK spawned]', spits >= 1, `spits=${spits}`);
+
+    // The alpha: 120 HP, slow, bites for 20.
+    await cdp.evaluate(`window.__emberwild.spawn('alpha', 300, 0)`);
+    await sleep(500);
+    const alpha = await cdp.evaluate(`(() => { const g = window.__emberwild.game; const a = g.enemies.find((e) => e.kind === 'alpha' && !e.dead); return a ? { hp: a.hp, bite: a.cfg.bite, state: a.state } : null; })()`);
+    check('the gloom alpha spawns with 120 HP and a 20-damage bite [HOOK spawned]', alpha !== null && alpha.hp === 120 && alpha.bite === 20, JSON.stringify(alpha));
 
     // HOOK: win path — last night, seconds before dawn. Clear the wolves and
     // restore HP first so the DAWN TRANSITION is what is tested (combat and
@@ -239,7 +309,7 @@ async function main() {
       await cdp.tapKey('KeyR', 'r', 82);
       await sleep(500);
     }
-    await cdp.evaluate(`(() => { const g = window.__emberwild.game; g.wolves = []; g.player.hp = 100; g.dayNumber = 3; g.cycleT = 150 - 0.5; })()`);
+    await cdp.evaluate(`(() => { const g = window.__emberwild.game; g.enemies = []; g.player.hp = 100; g.dayNumber = 3; g.cycleT = 150 - 0.5; })()`);
     await sleep(1500);
     st = await cdp.evaluate(`window.__emberwild.game.state`);
     check('surviving to dawn of day 4 wins [HOOK clock jump]', st === 'won', `state=${st}`);

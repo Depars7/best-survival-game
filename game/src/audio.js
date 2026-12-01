@@ -106,6 +106,10 @@ export const sfx = {
     noiseBurst(0.1, 400, 0.3);
     tone(70, 0.14, 'sine', 0.3, 45);
   },
+  spit() {
+    tone(520, 0.12, 'sine', 0.14, 180);
+    noiseBurst(0.08, 900, 0.14);
+  },
   eat() {
     tone(620, 0.08, 'sine', 0.16, 880);
     tone(880, 0.1, 'sine', 0.14, 990, 0.07);

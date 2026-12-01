@@ -4,7 +4,7 @@
 // capture is stable, but every pixel comes from the game's own render path.
 import { DAY_LENGTH } from './config.js';
 import { addItem } from './inventory.js';
-import { createWolf } from './enemies.js';
+import { createEnemy } from './enemies.js';
 import { phaseFor } from './main.js';
 
 function give(game, items) {
@@ -17,12 +17,12 @@ function place(game, kind, dx, dy, hp) {
   return b;
 }
 
-function wolfAt(game, dx, dy, state, hp) {
-  const w = createWolf(game.player.x + dx, game.player.y + dy);
-  w.state = state;
-  if (hp !== undefined) w.hp = hp;
-  game.wolves.push(w);
-  return w;
+function enemyAt(game, kind, dx, dy, state, hp) {
+  const e = createEnemy(kind, game.player.x + dx, game.player.y + dy);
+  e.state = state;
+  if (hp !== undefined) e.hp = hp;
+  game.enemies.push(e);
+  return e;
 }
 
 function embers(game, x, y, n) {
@@ -64,29 +64,32 @@ const SHOTS = {
     place(game, 'wall', 190, 50);
     place(game, 'spike', 230, 90);
     embers(game, game.player.x + 130, game.player.y - 70, 6);
-    wolfAt(game, 330, -110, 'stalk');
+    enemyAt(game, 'wolf', 330, -110, 'stalk');
     game.floats.push({ text: '+2 Wood', x: game.player.x + 40, y: game.player.y - 46, life: 1.4, maxLife: 1.8, color: '#9ec98a' });
     game.toasts.push({ text: 'Gather wood & stone — craft a campfire before dark', life: 3.5, color: '#f5eeda' });
     game.objective = 'Day 1 — Gather wood & stone. Craft a campfire before dark (C).';
   },
 
-  // Night: campfire glow, three wolves closing in, torch lit, HUD worn down.
+  // Night 3: the full round-2 menagerie — the alpha, two pups, a spitter and
+  // a wolf closing in on the campfire glow. HUD worn down.
   night(game) {
     game.cycleT = 0.85 * DAY_LENGTH;
-    game.dayNumber = 1;
-    game.player.hp = 78;
-    game.player.hunger = 62;
+    game.dayNumber = 3;
+    game.player.hp = 70;
+    game.player.hunger = 55;
     give(game, { wood: 6, stone: 4, berry: 2, meat: 2, axe: 1, torch: 1, bandage: 1 });
     game.hasAxe = true;
     game.hasTorch = true;
     place(game, 'campfire', 70, -50);
     place(game, 'wall', -60, -90);
     embers(game, game.player.x + 70, game.player.y - 50, 8);
-    wolfAt(game, 150, 60, 'attack', 45).biteT = 0.4;
-    wolfAt(game, -190, 120, 'chase', 30);
-    wolfAt(game, 260, -160, 'chase', 45);
-    game.toasts.push({ text: 'Night falls — the gloomwolves hunt!', life: 3.5, color: '#ffb62e' });
-    game.objective = 'Night 1 of 3 — survive till dawn. Firelight keeps wolves off.';
+    enemyAt(game, 'alpha', 150, 60, 'attack', 120).biteT = 0.4;
+    enemyAt(game, 'pup', -190, 120, 'chase', 20);
+    enemyAt(game, 'pup', 260, -160, 'chase', 20);
+    enemyAt(game, 'spitter', -300, -20, 'spit', 30);
+    enemyAt(game, 'wolf', 300, 100, 'chase', 45);
+    game.toasts.push({ text: 'Night 3 — the alpha hunts tonight!', life: 3.5, color: '#ffb62e' });
+    game.objective = 'Night 3 of 3 — survive till dawn. The alpha is here.';
   },
 
   // Dusk: the crafting panel open on the campfire recipe, wolf silhouette far off.
@@ -97,43 +100,34 @@ const SHOTS = {
     game.hasAxe = true;
     place(game, 'campfire', 110, 40);
     embers(game, game.player.x + 110, game.player.y + 40, 6);
-    wolfAt(game, -330, -180, 'stalk');
+    enemyAt(game, 'wolf', -330, -180, 'stalk');
     game.craftOpen = true;
     game.craftSelected = 3; // campfire
     game.toasts.push({ text: 'Crafted Wooden Axe', life: 3.5, color: '#9ec98a' });
     game.objective = 'Dusk — craft what you need before dark. (C to close)';
   },
 
-  // Rainy day 2: mining a rock, fortifications up, a wolf in the treeline.
-  storm(game) {
+  // Snowfield, day 2: gathering frostwood from a frost pine, an ice rock
+  // near, a pup wandering the treeline. The whole frame reads as a second biome.
+  snow(game) {
     game.cycleT = 0.35 * DAY_LENGTH;
     game.dayNumber = 2;
     game.player.hunger = 71;
-    give(game, { wood: 8, stone: 12, berry: 3, meat: 1, axe: 1, torch: 1 });
+    give(game, { wood: 4, frostwood: 6, ice: 3, stone: 5, berry: 2, axe: 1, torch: 1 });
     game.hasAxe = true;
     game.hasTorch = true;
-    const rock = game.world.nodes.find((n) => n.kind === 'rock' && n.alive);
-    if (rock) {
-      game.player.x = rock.x - 54;
-      game.player.y = rock.y + 24;
+    const pine = game.world.nodes.find((n) => n.kind === 'frostpine' && n.alive);
+    if (pine) {
+      game.player.x = pine.x - 54;
+      game.player.y = pine.y + 24;
       game.player.swingT = 0.28;
       game.player.facing = 1;
-      game.aimAngle = Math.atan2(rock.y - game.player.y, rock.x - game.player.x);
+      game.aimAngle = Math.atan2(pine.y - game.player.y, pine.x - game.player.x);
     }
-    place(game, 'campfire', -120, -80);
-    place(game, 'wall', -60, -120);
-    place(game, 'wall', -60, -60);
-    place(game, 'spike', 40, -140);
-    embers(game, game.player.x - 120, game.player.y - 80, 5);
-    wolfAt(game, -320, 60, 'stalk');
-    game.rain.active = true;
-    game.rain.drops = Array.from({ length: 130 }, (_, i) => ({
-      x: (i * 137) % 1280,
-      y: (i * 89) % 800,
-      speed: 520,
-    }));
-    game.toasts.push({ text: 'Rain — the wolves use it as cover. Stay sharp.', life: 3.5, color: '#b9c8e8' });
-    game.objective = 'Day 2 — the rain hides the wolves. Keep gathering.';
+    enemyAt(game, 'pup', -320, 60, 'wander');
+    game.floats.push({ text: '+2 Frostwood', x: game.player.x + 40, y: game.player.y - 46, life: 1.4, maxLife: 1.8, color: '#9ec98a' });
+    game.toasts.push({ text: 'The snowfield — frostwood and ice.', life: 3.5, color: '#ffcf5c' });
+    game.objective = 'Day 2 — gather frostwood and ice in the snowfield.';
   },
 };
 

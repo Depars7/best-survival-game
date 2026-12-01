@@ -97,3 +97,39 @@ test('build recipes return a placement request instead of an inventory item', ()
   assert.equal(countItem(inv, 'wood'), 1, 'materials consumed on placement request');
   assert.equal(countItem(inv, 'campfire'), 0, 'buildables never enter the bag');
 });
+
+// ---- Round 2: snowfield + scorched flats recipes ----
+
+test('frostwood wall crafts from frostwood and returns a placement request', () => {
+  const inv = invWith({ frostwood: 5 });
+  const res = craft(inv, 'frostwall', {});
+  assert.equal(res.status, 'place');
+  assert.equal(res.recipeId, 'frostwall');
+  assert.equal(countItem(inv, 'frostwood'), 1, '4 frostwood consumed');
+  const short = invWith({ frostwood: 3 });
+  assert.equal(craft(short, 'frostwall', {}).status, 'missing materials');
+});
+
+test('frost salve crafts from ice + berry', () => {
+  const inv = invWith({ ice: 2, berry: 2 });
+  assert.equal(craft(inv, 'frostSalve', {}).status, 'ok');
+  assert.equal(countItem(inv, 'frostSalve'), 1);
+  assert.equal(countItem(inv, 'ice'), 1);
+  assert.equal(countItem(inv, 'berry'), 1);
+});
+
+test('ember trap crafts from ember + stone and returns a placement request', () => {
+  const inv = invWith({ ember: 4, stone: 3 });
+  const res = craft(inv, 'emberTrap', {});
+  assert.equal(res.status, 'place');
+  assert.equal(res.recipeId, 'emberTrap');
+  assert.equal(countItem(inv, 'ember'), 1);
+  assert.equal(countItem(inv, 'stone'), 1);
+});
+
+test('new recipes still obey the atomicity rule (no self-dependency)', () => {
+  for (const r of RECIPES) {
+    assert.ok(!Object.keys(r.inputs).includes(r.output.id), `${r.id} needs its own output`);
+  }
+  assert.equal(RECIPES.length, 11, '8 round-1 recipes + 3 round-2 recipes');
+});

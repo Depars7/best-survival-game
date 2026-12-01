@@ -14,6 +14,7 @@ export const ACTIONS = {
   eatRoast: ['Digit2'],
   eatMeat: ['Digit3'],
   bandage: ['Digit4'],
+  salve: ['Digit5'],
   confirm: ['Enter'],
   restart: ['KeyR'],
 };

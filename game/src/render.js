@@ -207,6 +207,99 @@ function drawIcon(ctx, id, x, y, s) {
         ctx.fill();
       }
       break;
+    case 'frostwood':
+      ctx.fillStyle = '#5a7ba6';
+      rr(ctx, 4, 12, 24, 9, 4);
+      ctx.fill();
+      ctx.fillStyle = '#a8c8e8';
+      ctx.beginPath();
+      ctx.arc(27, 16.5, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#3d5a7a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(27, 16.5, 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    case 'ice':
+      ctx.fillStyle = '#7fc4e8';
+      ctx.beginPath();
+      ctx.moveTo(16, 4);
+      ctx.lineTo(26, 14);
+      ctx.lineTo(22, 28);
+      ctx.lineTo(10, 28);
+      ctx.lineTo(6, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#d8f0ff';
+      ctx.beginPath();
+      ctx.moveTo(16, 4);
+      ctx.lineTo(22, 12);
+      ctx.lineTo(16, 20);
+      ctx.lineTo(10, 12);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 'ember':
+      ctx.fillStyle = '#ff7a3c';
+      ctx.beginPath();
+      ctx.moveTo(16, 5);
+      ctx.lineTo(25, 15);
+      ctx.lineTo(21, 28);
+      ctx.lineTo(11, 28);
+      ctx.lineTo(7, 15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffd23c';
+      ctx.beginPath();
+      ctx.moveTo(16, 10);
+      ctx.lineTo(21, 16);
+      ctx.lineTo(16, 23);
+      ctx.lineTo(11, 16);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 'frostSalve':
+      ctx.fillStyle = '#cfe8f5';
+      rr(ctx, 5, 12, 22, 9, 4);
+      ctx.fill();
+      ctx.fillStyle = '#4a90c4';
+      ctx.beginPath();
+      ctx.arc(16, 16.5, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#7fc4e8';
+      ctx.fillRect(14, 14, 4, 5);
+      break;
+    case 'frostwall':
+      ctx.fillStyle = '#5a7ba6';
+      rr(ctx, 4, 8, 24, 18, 2);
+      ctx.fill();
+      ctx.strokeStyle = '#3d5a7a';
+      ctx.lineWidth = 1.5;
+      for (const lx of [12, 20]) {
+        ctx.beginPath();
+        ctx.moveTo(lx, 8);
+        ctx.lineTo(lx, 26);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#cfe8f5';
+      ctx.fillRect(4, 8, 24, 3);
+      break;
+    case 'emberTrap':
+      ctx.fillStyle = '#3d3430';
+      for (const sx of [9, 16, 23]) {
+        ctx.beginPath();
+        ctx.moveTo(sx - 3, 26);
+        ctx.lineTo(sx, 8);
+        ctx.lineTo(sx + 3, 26);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ff7a3c';
+      ctx.beginPath();
+      ctx.arc(16, 12, 3, 0, Math.PI * 2);
+      ctx.fill();
+      break;
     default:
       ctx.fillStyle = '#888';
       ctx.fillRect(6, 6, 20, 20);
@@ -278,6 +371,94 @@ function drawBush(ctx, n, time) {
   }
 }
 
+// Snowfield nodes: a pine capped in white, and a pale-blue ice rock.
+function drawFrostPine(ctx, n, time) {
+  const sway = Math.sin(time * 1.1 + n.sway) * 2;
+  ctx.fillStyle = '#4a3a28';
+  ctx.fillRect(n.x - 3, n.y - 6, 6, 14);
+  ctx.fillStyle = '#1d4a2e';
+  ctx.beginPath();
+  ctx.moveTo(n.x - 20 + sway, n.y - 4);
+  ctx.lineTo(n.x + sway, n.y - 46);
+  ctx.lineTo(n.x + 20 + sway, n.y - 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#2a6b3c';
+  ctx.beginPath();
+  ctx.moveTo(n.x - 16 + sway, n.y - 18);
+  ctx.lineTo(n.x + sway, n.y - 58);
+  ctx.lineTo(n.x + 16 + sway, n.y - 18);
+  ctx.closePath();
+  ctx.fill();
+  // Snow caps on the two upper tiers.
+  ctx.fillStyle = '#eef6ff';
+  ctx.beginPath();
+  ctx.moveTo(n.x - 12 + sway, n.y - 26);
+  ctx.lineTo(n.x + sway, n.y - 58);
+  ctx.lineTo(n.x + 12 + sway, n.y - 26);
+  ctx.lineTo(n.x + 6 + sway, n.y - 22);
+  ctx.lineTo(n.x + sway, n.y - 28);
+  ctx.lineTo(n.x - 6 + sway, n.y - 22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(n.x - 8 + sway, n.y - 38);
+  ctx.lineTo(n.x + sway, n.y - 66);
+  ctx.lineTo(n.x + 8 + sway, n.y - 38);
+  ctx.lineTo(n.x + 4 + sway, n.y - 34);
+  ctx.lineTo(n.x + sway, n.y - 40);
+  ctx.lineTo(n.x - 4 + sway, n.y - 34);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawIceRock(ctx, n, time) {
+  const glint = 0.7 + Math.sin(time * 2 + n.sway) * 0.3;
+  ctx.fillStyle = '#5a8fb8';
+  ctx.beginPath();
+  ctx.moveTo(n.x - 18, n.y + 8);
+  ctx.lineTo(n.x - 10, n.y - 18);
+  ctx.lineTo(n.x + 6, n.y - 24);
+  ctx.lineTo(n.x + 18, n.y - 6);
+  ctx.lineTo(n.x + 14, n.y + 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = `rgba(216, 240, 255, ${glint})`;
+  ctx.beginPath();
+  ctx.moveTo(n.x - 10, n.y - 18);
+  ctx.lineTo(n.x + 6, n.y - 24);
+  ctx.lineTo(n.x + 12, n.y - 10);
+  ctx.lineTo(n.x - 2, n.y - 6);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// Scorched flats node: a small ember crystal, glowing from inside.
+function drawEmberCrystal(ctx, n, time) {
+  const pulse = 0.75 + Math.sin(time * 3 + n.sway) * 0.25;
+  ctx.fillStyle = `rgba(255, 122, 60, ${0.25 * pulse})`;
+  ctx.beginPath();
+  ctx.arc(n.x, n.y - 6, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#c4501e';
+  ctx.beginPath();
+  ctx.moveTo(n.x - 10, n.y + 8);
+  ctx.lineTo(n.x - 6, n.y - 16);
+  ctx.lineTo(n.x + 2, n.y - 24);
+  ctx.lineTo(n.x + 10, n.y - 8);
+  ctx.lineTo(n.x + 8, n.y + 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = `rgba(255, 210, 60, ${pulse})`;
+  ctx.beginPath();
+  ctx.moveTo(n.x - 4, n.y - 12);
+  ctx.lineTo(n.x + 2, n.y - 22);
+  ctx.lineTo(n.x + 6, n.y - 8);
+  ctx.lineTo(n.x, n.y - 2);
+  ctx.closePath();
+  ctx.fill();
+}
+
 function drawBuilding(ctx, b, time) {
   if (b.kind === 'campfire') {
     ctx.fillStyle = '#6f6f76';
@@ -308,11 +489,12 @@ function drawBuilding(ctx, b, time) {
     ctx.quadraticCurveTo(b.x + 6, b.y - 4, b.x, b.y + 2);
     ctx.quadraticCurveTo(b.x - 6, b.y - 4, b.x, b.y - 15 * fl);
     ctx.fill();
-  } else if (b.kind === 'wall') {
-    ctx.fillStyle = '#7a5230';
+  } else if (b.kind === 'wall' || b.kind === 'frostwall') {
+    const frost = b.kind === 'frostwall';
+    ctx.fillStyle = frost ? '#5a7ba6' : '#7a5230';
     rr(ctx, b.x - 22, b.y - 26, 44, 34, 3);
     ctx.fill();
-    ctx.strokeStyle = '#5d3c22';
+    ctx.strokeStyle = frost ? '#3d5a7a' : '#5d3c22';
     ctx.lineWidth = 2;
     for (let i = -1; i <= 1; i++) {
       ctx.beginPath();
@@ -320,10 +502,10 @@ function drawBuilding(ctx, b, time) {
       ctx.lineTo(b.x + i * 14, b.y + 8);
       ctx.stroke();
     }
-    ctx.fillStyle = '#a9743f';
+    ctx.fillStyle = frost ? '#cfe8f5' : '#a9743f';
     ctx.fillRect(b.x - 22, b.y - 26, 44, 5);
     // Damage cracks as the wall wears.
-    if (b.hp < 40) {
+    if (b.hp < (frost ? 60 : 40)) {
       ctx.strokeStyle = 'rgba(20, 12, 6, 0.7)';
       ctx.beginPath();
       ctx.moveTo(b.x - 10, b.y - 20);
@@ -331,8 +513,9 @@ function drawBuilding(ctx, b, time) {
       ctx.lineTo(b.x - 8, b.y + 2);
       ctx.stroke();
     }
-  } else if (b.kind === 'spike') {
-    ctx.fillStyle = '#5d3c22';
+  } else if (b.kind === 'spike' || b.kind === 'emberTrap') {
+    const ember = b.kind === 'emberTrap';
+    ctx.fillStyle = ember ? '#3d3430' : '#5d3c22';
     for (let i = -1; i <= 1; i++) {
       ctx.beginPath();
       ctx.moveTo(b.x + i * 12 - 5, b.y + 8);
@@ -341,26 +524,53 @@ function drawBuilding(ctx, b, time) {
       ctx.closePath();
       ctx.fill();
     }
+    if (ember) {
+      ctx.fillStyle = '#ff7a3c';
+      ctx.beginPath();
+      ctx.arc(b.x, b.y - 8, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 
-function drawWolf(ctx, w, time) {
-  const hurt = w.flashT > 0;
+const ENEMY_LOOK = {
+  wolf: { body: '#3a3f4a', dark: '#2e323d', snout: '#565d6b', eye: '#ffb62e' },
+  pup: { body: '#8a5a2e', dark: '#6b4423', snout: '#a9743f', eye: '#ffd23c' },
+  spitter: { body: '#4a7d3a', dark: '#356028', snout: '#6b9e4a', eye: '#a8e05a' },
+  alpha: { body: '#23262e', dark: '#17191f', snout: '#3d414c', eye: '#ff5a3c' },
+};
+
+function drawEnemy(ctx, e, time) {
+  const hurt = e.flashT > 0;
+  const look = ENEMY_LOOK[e.kind] ?? ENEMY_LOOK.wolf;
+  const s = e.cfg.scale;
   ctx.save();
-  ctx.translate(w.x, w.y);
-  ctx.scale(w.facing, 1);
+  ctx.translate(e.x, e.y);
+  ctx.scale(e.facing * s, s);
   // Tail.
-  ctx.strokeStyle = hurt ? '#fff' : '#2e323d';
+  ctx.strokeStyle = hurt ? '#fff' : look.dark;
   ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.moveTo(-14, -2);
-  ctx.quadraticCurveTo(-26, -6 + Math.sin(time * 3 + w.id) * 3, -24, 4);
+  ctx.quadraticCurveTo(-26, -6 + Math.sin(time * 3 + e.id) * 3, -24, 4);
   ctx.stroke();
   // Body.
-  ctx.fillStyle = hurt ? '#fff' : '#3a3f4a';
+  ctx.fillStyle = hurt ? '#fff' : look.body;
   ctx.beginPath();
   ctx.ellipse(0, 0, 20, 11, 0, 0, Math.PI * 2);
   ctx.fill();
+  // Alpha: crimson mane spikes along the back.
+  if (e.kind === 'alpha' && !hurt) {
+    ctx.fillStyle = '#8a2a1e';
+    for (const mx of [-12, -4, 4]) {
+      ctx.beginPath();
+      ctx.moveTo(mx - 4, -8);
+      ctx.lineTo(mx, -20);
+      ctx.lineTo(mx + 4, -8);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
   // Head + ears.
   ctx.beginPath();
   ctx.arc(16, -8, 10, 0, Math.PI * 2);
@@ -377,15 +587,23 @@ function drawWolf(ctx, w, time) {
   ctx.lineTo(25, -15);
   ctx.closePath();
   ctx.fill();
+  // Spitter: glowing venom sac on its back.
+  if (e.kind === 'spitter' && !hurt) {
+    const pulse = 0.6 + Math.sin(time * 5 + e.id) * 0.4;
+    ctx.fillStyle = `rgba(168, 224, 90, ${pulse})`;
+    ctx.beginPath();
+    ctx.arc(-4, -10, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // Snout.
-  ctx.fillStyle = hurt ? '#fff' : '#565d6b';
+  ctx.fillStyle = hurt ? '#fff' : look.snout;
   ctx.beginPath();
   ctx.ellipse(24, -5, 6, 4, 0, 0, Math.PI * 2);
   ctx.fill();
   // Legs (trot cycle when moving).
-  ctx.strokeStyle = hurt ? '#fff' : '#2e323d';
+  ctx.strokeStyle = hurt ? '#fff' : look.dark;
   ctx.lineWidth = 4;
-  const run = w.speed > 5 ? Math.sin(time * 12 + w.id) * 4 : 0;
+  const run = e.speed > 5 ? Math.sin(time * 12 + e.id) * 4 : 0;
   for (const lx of [-10, 10]) {
     ctx.beginPath();
     ctx.moveTo(lx, 6);
@@ -393,17 +611,18 @@ function drawWolf(ctx, w, time) {
     ctx.stroke();
   }
   // Eyes: amber, glowing at night.
-  ctx.fillStyle = '#ffb62e';
+  ctx.fillStyle = look.eye;
   ctx.beginPath();
   ctx.arc(18, -10, 2.2, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
   // HP bar when hurt.
-  if (w.hp < 45 && !w.dead) {
+  if (e.hp < e.cfg.hp && !e.dead) {
+    const bw = 32 * s;
     ctx.fillStyle = 'rgba(10, 10, 10, 0.6)';
-    ctx.fillRect(w.x - 16, w.y - 34, 32, 5);
+    ctx.fillRect(e.x - bw / 2, e.y - 34 * s, bw, 5);
     ctx.fillStyle = '#e05252';
-    ctx.fillRect(w.x - 15, w.y - 33, 30 * (w.hp / 45), 3);
+    ctx.fillRect(e.x - bw / 2 + 1, e.y - 34 * s + 1, (bw - 2) * (e.hp / e.cfg.hp), 3);
   }
 }
 
@@ -595,9 +814,9 @@ function drawClock(ctx, g) {
             : f < 0.4
               ? 'Midday'
               : 'Afternoon';
-  text(ctx, `Day ${g.dayNumber} — ${label}`, cx, 78, 15, CREAM, 'center');
-  if (g.phase === 'dusk') text(ctx, 'Night falls soon — get to your fire!', cx, 98, 13, '#ffb62e', 'center');
-  if (g.phase === 'night') text(ctx, `Night ${g.dayNumber} of ${3} — survive till dawn`, cx, 98, 13, '#ffb62e', 'center');
+  textOutline(ctx, `Day ${g.dayNumber} — ${label}`, cx, 78, 15, CREAM, 'center');
+  if (g.phase === 'dusk') textOutline(ctx, 'Night falls soon — get to your fire!', cx, 98, 13, '#ffb62e', 'center');
+  if (g.phase === 'night') textOutline(ctx, `Night ${g.dayNumber} of ${3} — survive till dawn`, cx, 98, 13, '#ffb62e', 'center');
 }
 
 function drawHotbar(ctx, g) {
@@ -621,7 +840,7 @@ function drawHotbar(ctx, g) {
     if (slot) {
       drawIcon(ctx, slot.id, x + 7, y + 7, 32);
       if (slot.count > 1) text(ctx, String(slot.count), x + size - 5, y + size - 6, 13, CREAM, 'right');
-      const key = { berry: '1', roast: '2', cookedMeat: '3', bandage: '4' }[slot.id];
+      const key = { berry: '1', roast: '2', cookedMeat: '3', bandage: '4', frostSalve: '5' }[slot.id];
       if (key) text(ctx, key, x + 6, y + 14, 11, ACCENT);
     }
     x += size + gap;
@@ -689,9 +908,10 @@ function drawOverlayScreen(ctx, g) {
     textOutline(ctx, 'Survive three nights in the pine valley.', VIEW_W / 2, 282, 22, CREAM, 'center');
     const lines = [
       'WASD / arrows — move      Shift — sprint      Mouse — aim, click — chop / mine / fight',
-      '1 / 2 / 3 — eat      4 — bandage      C — crafting      M — mute      Esc — pause',
+      '1 / 2 / 3 — eat      4 — bandage      5 — frost salve      C — crafting      M — mute      Esc — pause',
       'Gather wood, stone and berries by day. Craft a campfire before dark.',
-      'At night the gloomwolves hunt. Walls, spikes and firelight keep them off you.',
+      'At night the gloomwolves hunt — and worse joins them on nights 2 and 3.',
+      'North lies the snowfield, south-east the scorched flats — frostwood, ice and ember wait there.',
       'Survive until the dawn of Day 4.',
     ];
     lines.forEach((l, i) => text(ctx, l, VIEW_W / 2, 340 + i * 26, 16, CREAM, 'center'));
@@ -715,7 +935,7 @@ function drawOverlayScreen(ctx, g) {
       textOutline(ctx, g.deathCause ?? 'You did not survive the night.', VIEW_W / 2, 348, 22, CREAM, 'center');
     }
     const s = g.stats;
-    text(ctx, `Nights survived: ${s.nights}    Wolves slain: ${s.wolvesSlain}    Wood gathered: ${s.wood}    Crafts: ${s.crafts}`, VIEW_W / 2, 400, 17, CREAM, 'center');
+    text(ctx, `Nights survived: ${s.nights}    Foes slain: ${s.foesSlain}    Wood gathered: ${s.wood}    Crafts: ${s.crafts}`, VIEW_W / 2, 400, 17, CREAM, 'center');
     const pulse = 0.65 + Math.sin(g.time * 3) * 0.35;
     ctx.globalAlpha = pulse;
     text(ctx, '— Press R to play again —', VIEW_W / 2, 460, 20, ACCENT, 'center');
@@ -762,6 +982,18 @@ export function render(r, g) {
       } else if (t === 2) {
         ctx.fillStyle = '#9a7b52';
         ctx.fillRect(sx, sy, TILE, TILE);
+      } else if (t === 5 || t === 6) {
+        // Snowfield: pale blue-white, with a sparkle fleck.
+        ctx.fillStyle = t === 6 ? '#cdd9e8' : '#dfe9f2';
+        ctx.fillRect(sx, sy, TILE, TILE);
+        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.fillRect(sx + ((tx * 13 + ty * 7) % 34) + 6, sy + ((tx * 5 + ty * 19) % 30) + 8, 3, 3);
+      } else if (t === 7 || t === 8) {
+        // Scorched flats: dark ash, with a faint ember fleck.
+        ctx.fillStyle = t === 8 ? '#3d3430' : '#4a3f3a';
+        ctx.fillRect(sx, sy, TILE, TILE);
+        ctx.fillStyle = 'rgba(255, 122, 60, 0.25)';
+        ctx.fillRect(sx + ((tx * 17 + ty * 11) % 36) + 6, sy + ((tx * 7 + ty * 23) % 32) + 8, 2, 2);
       } else {
         ctx.fillStyle = t === 1 ? '#62a248' : '#69a84f';
         ctx.fillRect(sx, sy, TILE, TILE);
@@ -782,12 +1014,38 @@ export function render(r, g) {
 
   // Entities, y-sorted so nearer things overlap farther ones.
   const drawables = [];
-  for (const n of g.world.nodes) if (n.alive) drawables.push({ y: n.y, draw: () => (n.kind === 'tree' ? drawTree(ctx, n, g.time) : n.kind === 'rock' ? drawRock(ctx, n) : drawBush(ctx, n, g.time)) });
+  for (const n of g.world.nodes) {
+    if (!n.alive) continue;
+    const drawNode = () => {
+      if (n.kind === 'tree') drawTree(ctx, n, g.time);
+      else if (n.kind === 'rock') drawRock(ctx, n);
+      else if (n.kind === 'bush') drawBush(ctx, n, g.time);
+      else if (n.kind === 'frostpine') drawFrostPine(ctx, n, g.time);
+      else if (n.kind === 'icerock') drawIceRock(ctx, n, g.time);
+      else drawEmberCrystal(ctx, n, g.time);
+    };
+    drawables.push({ y: n.y, draw: drawNode });
+  }
   for (const b of g.buildings) drawables.push({ y: b.y + 6, draw: () => drawBuilding(ctx, b, g.time) });
-  for (const w of g.wolves) if (!w.dead) drawables.push({ y: w.y, draw: () => drawWolf(ctx, w, g.time) });
+  for (const e of g.enemies) if (!e.dead) drawables.push({ y: e.y, draw: () => drawEnemy(ctx, e, g.time) });
   drawables.push({ y: g.player.y, draw: () => drawPlayer(ctx, g.player, g, g.time) });
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.draw();
+  // Spitter globs.
+  for (const pr of g.projectiles ?? []) {
+    ctx.fillStyle = 'rgba(168, 224, 90, 0.35)';
+    ctx.beginPath();
+    ctx.arc(pr.x, pr.y, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#7dc24a';
+    ctx.beginPath();
+    ctx.arc(pr.x, pr.y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#d8f0a0';
+    ctx.beginPath();
+    ctx.arc(pr.x - 2, pr.y - 2, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // Particles.
   for (const pt of g.particles) {
     ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
@@ -858,12 +1116,12 @@ export function render(r, g) {
     text(ctx, `${Math.ceil(g.player.hp)}`, 268, 36, 14, CREAM);
     drawBar(ctx, 44, 52, 210, 16, g.player.hunger / 100, '#e8912e', 'berry');
     text(ctx, `${Math.ceil(g.player.hunger)}`, 268, 66, 14, CREAM);
-    if (g.player.hungry) text(ctx, 'Hungry — eat! (1/2/3)', 44, 88, 13, '#ffb62e');
+    if (g.player.hungry) textOutline(ctx, 'Hungry — eat! (1/2/3)', 44, 88, 13, '#ffb62e');
     drawClock(ctx, g);
-    text(ctx, `Wolves slain: ${g.stats.wolvesSlain}`, VIEW_W - 16, 30, 14, CREAM, 'right');
-    text(ctx, g.muted ? 'Muted (M)' : 'Sound on (M)', VIEW_W - 16, 52, 12, 'rgba(245,238,218,0.6)', 'right');
+    textOutline(ctx, `Foes slain: ${g.stats.foesSlain}`, VIEW_W - 16, 30, 14, CREAM, 'right');
+    textOutline(ctx, g.muted ? 'Muted (M)' : 'Sound on (M)', VIEW_W - 16, 52, 12, 'rgba(245,238,218,0.6)', 'right');
     drawHotbar(ctx, g);
-    text(ctx, g.objective, 16, VIEW_H - 84, 14, CREAM);
+    textOutline(ctx, g.objective, 16, VIEW_H - 84, 14, CREAM);
     drawToasts(ctx, g);
     if (g.craftOpen) drawCraftPanel(ctx, g);
   }

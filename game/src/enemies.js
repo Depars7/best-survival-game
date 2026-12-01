@@ -1,26 +1,31 @@
-// Gloomwolves: a small FSM with readable, telegraphed behaviour.
+// Enemies: one FSM per kind, driven by the per-kind config in ENEMIES.
 //   wander — daytime: drift at the treeline, never approach.
 //   stalk  — night, far: close the distance slowly, eyes glowing.
 //   chase  — night, near: run the player down.
 //   attack — in range: bite on a cooldown, then back off a step.
+//   spit   — spitter only: hold range and lob a glob at the player.
 //   flee   — dawn, or badly hurt: run from the player until despawn range.
 // Campfire light is a wall they will not cross: they circle its edge.
-// Pure logic — the renderer only draws `state`, `x`, `y`, `facing`.
-import { WOLF } from './config.js';
+// Pure logic — the renderer only draws `kind`, `state`, `x`, `y`, `facing`.
+import { ENEMIES, WOLF } from './config.js';
 import { makeRng } from './random.js';
 
 let nextId = 1;
 
-export function createWolf(x, y) {
+export function createEnemy(kind, x, y) {
+  const cfg = ENEMIES[kind] ?? ENEMIES.wolf;
   return {
     id: nextId++,
+    kind,
+    cfg,
     x,
     y,
-    hp: WOLF.hp,
+    hp: cfg.hp,
     state: 'wander',
     facing: -1,
     speed: 0,
     biteT: 0, // cooldown until the next bite
+    spitT: 0, // cooldown until the next spit (spitter only)
     wanderT: 0, // time left on the current wander heading
     wanderA: 0, // current wander heading (radians)
     flashT: 0, // white hit-flash timer
@@ -31,128 +36,177 @@ export function createWolf(x, y) {
   };
 }
 
-function distToFire(wolf, fires) {
+/** Round-1 alias: a wolf is an enemy of kind 'wolf'. */
+export function createWolf(x, y) {
+  return createEnemy('wolf', x, y);
+}
+
+function distToFire(e, fires) {
   let nearest = Infinity;
   for (const f of fires) {
-    const d = Math.hypot(wolf.x - f.x, wolf.y - f.y) - f.r;
+    const d = Math.hypot(e.x - f.x, e.y - f.y) - f.r;
     if (d < nearest) nearest = d;
   }
   return nearest;
 }
 
-function stepToward(wolf, tx, ty, speed, dt) {
-  const dx = tx - wolf.x;
-  const dy = ty - wolf.y;
+function stepToward(e, tx, ty, speed, dt) {
+  const dx = tx - e.x;
+  const dy = ty - e.y;
   const d = Math.hypot(dx, dy) || 1;
-  wolf.x += (dx / d) * speed * dt;
-  wolf.y += (dy / d) * speed * dt;
-  wolf.facing = dx >= 0 ? 1 : -1;
+  e.x += (dx / d) * speed * dt;
+  e.y += (dy / d) * speed * dt;
+  e.facing = dx >= 0 ? 1 : -1;
 }
 
-function stepAway(wolf, tx, ty, speed, dt) {
-  const dx = wolf.x - tx;
-  const dy = wolf.y - ty;
+function stepAway(e, tx, ty, speed, dt) {
+  const dx = e.x - tx;
+  const dy = e.y - ty;
   const d = Math.hypot(dx, dy) || 1;
-  wolf.x += (dx / d) * speed * dt;
-  wolf.y += (dy / d) * speed * dt;
-  wolf.facing = dx >= 0 ? 1 : -1;
+  e.x += (dx / d) * speed * dt;
+  e.y += (dy / d) * speed * dt;
+  e.facing = dx >= 0 ? 1 : -1;
 }
 
 /**
- * Advance one wolf by `dt`. `ctx` = { player, phase, fires, walls, spikes }.
- * Returns events: [{ type: 'bite', dmg }] and [{ type: 'died' }] (once).
+ * Advance one enemy by `dt`. `ctx` = { player, phase, fires, walls, spikes }.
+ * Returns events: [{ type: 'bite', dmg }] / [{ type: 'spit', dx, dy }] /
+ * [{ type: 'died' }] (each once).
  */
-export function updateWolf(wolf, ctx, dt) {
+export function updateEnemy(e, ctx, dt) {
+  const cfg = e.cfg;
   const events = [];
-  if (wolf.dead) return events;
-  if (wolf.hp <= 0) {
-    wolf.dead = true;
-    wolf.state = 'dead';
-    if (!wolf.reported) {
-      wolf.reported = true;
-      events.push({ type: 'died', id: wolf.id });
+  if (e.dead) return events;
+  if (e.hp <= 0) {
+    e.dead = true;
+    e.state = 'dead';
+    if (!e.reported) {
+      e.reported = true;
+      events.push({ type: 'died', id: e.id });
     }
     return events;
   }
-  if (wolf.biteT > 0) wolf.biteT -= dt;
-  if (wolf.flashT > 0) wolf.flashT -= dt;
+  if (e.biteT > 0) e.biteT -= dt;
+  if (e.spitT > 0) e.spitT -= dt;
+  if (e.flashT > 0) e.flashT -= dt;
   // Knockback decay.
-  if (wolf.knockX !== 0 || wolf.knockY !== 0) {
-    wolf.x += wolf.knockX * dt;
-    wolf.y += wolf.knockY * dt;
-    wolf.knockX *= 0.86;
-    wolf.knockY *= 0.86;
-    if (Math.abs(wolf.knockX) < 5) wolf.knockX = 0;
-    if (Math.abs(wolf.knockY) < 5) wolf.knockY = 0;
+  if (e.knockX !== 0 || e.knockY !== 0) {
+    e.x += e.knockX * dt;
+    e.y += e.knockY * dt;
+    e.knockX *= 0.86;
+    e.knockY *= 0.86;
+    if (Math.abs(e.knockX) < 5) e.knockX = 0;
+    if (Math.abs(e.knockY) < 5) e.knockY = 0;
   }
 
   const p = ctx.player;
-  const dPlayer = Math.hypot(p.x - wolf.x, p.y - wolf.y);
-  const dFire = distToFire(wolf, ctx.fires ?? []);
+  const dPlayer = Math.hypot(p.x - e.x, p.y - e.y);
+  const dFire = distToFire(e, ctx.fires ?? []);
   const night = ctx.phase === 'night' || ctx.phase === 'dusk';
 
   // Flee overrides everything: dawn, or hurt badly.
-  if (ctx.phase === 'dawn' || wolf.hp <= WOLF.fleeBelowHp) {
-    wolf.state = 'flee';
-    stepAway(wolf, p.x, p.y, WOLF.speedFlee, dt);
-    wolf.speed = WOLF.speedFlee;
+  if (ctx.phase === 'dawn' || e.hp <= cfg.fleeBelowHp) {
+    e.state = 'flee';
+    stepAway(e, p.x, p.y, cfg.speedFlee, dt);
+    e.speed = cfg.speedFlee;
     return events;
   }
 
   if (!night || !p.alive) {
     // Day: drift. Pick a new heading every couple of seconds.
-    wolf.state = 'wander';
-    wolf.wanderT -= dt;
-    if (wolf.wanderT <= 0) {
-      wolf.wanderT = 1.5 + Math.random() * 2;
-      wolf.wanderA = Math.random() * Math.PI * 2;
+    e.state = 'wander';
+    e.wanderT -= dt;
+    if (e.wanderT <= 0) {
+      e.wanderT = 1.5 + Math.random() * 2;
+      e.wanderA = Math.random() * Math.PI * 2;
     }
-    wolf.x += Math.cos(wolf.wanderA) * WOLF.speedDay * dt;
-    wolf.y += Math.sin(wolf.wanderA) * WOLF.speedDay * dt;
-    wolf.speed = WOLF.speedDay;
+    e.x += Math.cos(e.wanderA) * cfg.speedDay * dt;
+    e.y += Math.sin(e.wanderA) * cfg.speedDay * dt;
+    e.speed = cfg.speedDay;
     return events;
   }
 
   // Night. Fire light holds them: circle the edge, never step inside.
-  if (dFire < 12) {
-    wolf.state = 'stalk';
+  if (dFire < cfg.fireEdge) {
+    e.state = 'stalk';
     // Strafe around the fire: move perpendicular to the fire centre.
     const fx = ctx.fires[0].x;
     const fy = ctx.fires[0].y;
-    const ang = Math.atan2(wolf.y - fy, wolf.x - fx) + 0.9 * dt;
+    const ang = Math.atan2(e.y - fy, e.x - fx) + 0.9 * dt;
     const r = ctx.fires[0].r + 26;
-    wolf.x = fx + Math.cos(ang) * r;
-    wolf.y = fy + Math.sin(ang) * r;
-    wolf.facing = p.x >= wolf.x ? 1 : -1;
-    wolf.speed = WOLF.speedStalk;
+    e.x = fx + Math.cos(ang) * r;
+    e.y = fy + Math.sin(ang) * r;
+    e.facing = p.x >= e.x ? 1 : -1;
+    e.speed = cfg.speedStalk;
     return events;
   }
 
-  if (dPlayer <= WOLF.attackRange) {
-    wolf.state = 'attack';
-    wolf.facing = p.x >= wolf.x ? 1 : -1;
-    if (wolf.biteT <= 0) {
-      wolf.biteT = WOLF.biteCooldown;
-      events.push({ type: 'bite', dmg: WOLF.bite, id: wolf.id });
+  if (dPlayer <= cfg.attackRange) {
+    e.state = 'attack';
+    e.facing = p.x >= e.x ? 1 : -1;
+    if (e.biteT <= 0) {
+      e.biteT = cfg.biteCooldown;
+      events.push({ type: 'bite', dmg: cfg.bite, id: e.id });
     }
     return events;
   }
-  if (dPlayer <= WOLF.aggroRange) {
-    wolf.state = 'chase';
-    stepToward(wolf, p.x, p.y, WOLF.speedChase, dt);
-    wolf.speed = WOLF.speedChase;
+
+  // Spitter: ranged. Hold its band, lob a glob, back off when rushed.
+  if (e.kind === 'spitter') {
+    if (dPlayer < 130) {
+      e.state = 'chase';
+      stepAway(e, p.x, p.y, cfg.speedChase, dt);
+      e.speed = cfg.speedChase;
+      return events;
+    }
+    if (dPlayer <= cfg.spitMax) {
+      e.state = 'spit';
+      e.facing = p.x >= e.x ? 1 : -1;
+      if (dPlayer >= cfg.spitMin && e.spitT <= 0) {
+        e.spitT = cfg.spitCooldown;
+        const d = Math.hypot(p.x - e.x, p.y - e.y) || 1;
+        events.push({ type: 'spit', id: e.id, dx: (p.x - e.x) / d, dy: (p.y - e.y) / d });
+      }
+      return events;
+    }
+    e.state = 'stalk';
+    stepToward(e, p.x, p.y, cfg.speedStalk, dt);
+    e.speed = cfg.speedStalk;
     return events;
   }
-  wolf.state = 'stalk';
-  stepToward(wolf, p.x, p.y, WOLF.speedStalk, dt);
-  wolf.speed = WOLF.speedStalk;
+
+  if (dPlayer <= cfg.aggroRange) {
+    e.state = 'chase';
+    stepToward(e, p.x, p.y, cfg.speedChase, dt);
+    e.speed = cfg.speedChase;
+    return events;
+  }
+  e.state = 'stalk';
+  stepToward(e, p.x, p.y, cfg.speedStalk, dt);
+  e.speed = cfg.speedStalk;
   return events;
+}
+
+/** Round-1 alias: wolves update through the same FSM. */
+export function updateWolf(wolf, ctx, dt) {
+  return updateEnemy(wolf, ctx, dt);
 }
 
 /** How many wolves hunt on night `n` (1-based). Caps at 8. */
 export function spawnPlan(nightNumber) {
   const count = Math.min(2 + nightNumber, 8);
   return Array.from({ length: count }, (_, i) => i);
+}
+
+/**
+ * What actually hunts on night `n` (1-based): wolves first, then the
+ * round-2 kinds. Night 1 is wolves only; pups join on night 2; spitters
+ * and the alpha arrive on night 3.
+ */
+export function spawnComposition(nightNumber) {
+  if (nightNumber <= 1) return ['wolf', 'wolf', 'wolf'];
+  if (nightNumber === 2) return ['wolf', 'wolf', 'wolf', 'pup', 'pup'];
+  return ['wolf', 'wolf', 'wolf', 'pup', 'pup', 'pup', 'spitter', 'spitter', 'alpha'];
 }
 
 /** Pick spawn points around the player, just outside the camera view. */

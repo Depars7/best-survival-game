@@ -10,13 +10,15 @@ import {
   NIGHTS_TO_WIN,
   COMBAT,
   BUILDINGS,
+  ITEMS,
+  ENEMIES,
 } from './config.js';
 import { makeRng } from './random.js';
-import { generateWorld, harvestNode, updateWorld, tileAt, isBlocked, anyNodeAt } from './world.js';
+import { generateWorld, harvestNode, updateWorld, tileAt, isBlocked, anyNodeAt, biomeAtPoint } from './world.js';
 import { createInventory, addItem, removeItem, countItem } from './inventory.js';
 import { RECIPES, craft, recipeById } from './crafting.js';
 import { createPlayer, updateNeeds, eat, damagePlayer, healPlayer, tryMove } from './player.js';
-import { createWolf, updateWolf, spawnPlan, spawnPoints } from './enemies.js';
+import { createEnemy, updateEnemy, spawnComposition, spawnPoints } from './enemies.js';
 import { createInput, attachInput, moveVector, consumePress, consumeSwing, tickInput } from './input.js';
 import { sfx, unlockAudio, toggleMute, isMuted } from './audio.js';
 import { createRenderer, render, VIEW_W, VIEW_H, ZOOM } from './render.js';
@@ -39,11 +41,13 @@ export function createGame(seed) {
     world,
     player,
     inv: createInventory(8),
-    wolves: [],
+    enemies: [],
+    projectiles: [],
     buildings: [],
     particles: [],
     floats: [],
     toasts: [],
+    seenBiomes: {},
     cycleT: 0,
     dayNumber: 1,
     phase: 'dawn',
@@ -67,7 +71,7 @@ export function createGame(seed) {
     deathCause: '',
     lastDamage: '',
     muted: false,
-    stats: { nights: 0, wolvesSlain: 0, wood: 0, crafts: 0 },
+    stats: { nights: 0, foesSlain: 0, wood: 0, crafts: 0, spits: 0 },
   };
 }
 
@@ -109,14 +113,15 @@ function nearCampfire(game) {
   return firesOf(game).some((f) => Math.hypot(f.x - game.player.x, f.y - game.player.y) < 120);
 }
 
-function killWolf(game, w) {
-  if (w.dead) return;
-  w.dead = true;
-  w.state = 'dead';
-  game.stats.wolvesSlain++;
-  addItem(game.inv, 'meat', 2);
-  floatText(game, w.x, w.y - 46, '+2 Raw Meat', '#e87a8a'); // above the -25 damage float
-  burst(game, w.x, w.y, '#3a3f4a', 14, 120);
+function killEnemy(game, e) {
+  if (e.dead) return;
+  e.dead = true;
+  e.state = 'dead';
+  game.stats.foesSlain++;
+  const meat = e.cfg.meat;
+  addItem(game.inv, 'meat', meat);
+  floatText(game, e.x, e.y - 46, `+${meat} Raw Meat`, '#e87a8a'); // above the -25 damage float
+  burst(game, e.x, e.y, '#3a3f4a', 14, 120);
   sfx.wolfDie();
   addTrauma(game, 0.55);
   game.freezeT = 0.06;
@@ -125,7 +130,7 @@ function killWolf(game, w) {
 function blockedAt(game, x, y, r) {
   if (isBlocked(game.world, x, y, r)) return true;
   for (const b of game.buildings) {
-    if (b.kind !== 'wall') continue;
+    if (b.kind !== 'wall' && b.kind !== 'frostwall') continue;
     const dx = x - b.x;
     const dy = y - b.y;
     if (dx * dx + dy * dy < (r + 20) * (r + 20)) return true;
@@ -155,32 +160,32 @@ function resolveSwing(game) {
     if (diff > Math.PI) diff = Math.PI * 2 - diff;
     return diff < 1.3;
   };
-  // Wolves first: a swing is a weapon before it is a tool.
-  let targetWolf = null;
+  // Enemies first: a swing is a weapon before it is a tool.
+  let targetEnemy = null;
   let bestD = 86 * 86;
-  for (const w of game.wolves) {
-    if (w.dead) continue;
-    const dx = w.x - p.x;
-    const dy = w.y - p.y;
+  for (const e of game.enemies) {
+    if (e.dead) continue;
+    const dx = e.x - p.x;
+    const dy = e.y - p.y;
     const d = dx * dx + dy * dy;
-    if (d < bestD && inCone(w.x, w.y)) {
+    if (d < bestD && inCone(e.x, e.y)) {
       bestD = d;
-      targetWolf = w;
+      targetEnemy = e;
     }
   }
-  if (targetWolf) {
+  if (targetEnemy) {
     const dmg = game.hasAxe ? COMBAT.damageAxe : COMBAT.damageBare;
-    targetWolf.hp -= dmg;
-    targetWolf.flashT = 0.18;
-    const ka = Math.atan2(targetWolf.y - p.y, targetWolf.x - p.x);
-    targetWolf.knockX = Math.cos(ka) * COMBAT.knockback;
-    targetWolf.knockY = Math.sin(ka) * COMBAT.knockback;
-    floatText(game, targetWolf.x, targetWolf.y - 26, `-${dmg}`, '#ffb62e');
-    burst(game, targetWolf.x, targetWolf.y, '#ffd23c', 10, 140);
+    targetEnemy.hp -= dmg;
+    targetEnemy.flashT = 0.18;
+    const ka = Math.atan2(targetEnemy.y - p.y, targetEnemy.x - p.x);
+    targetEnemy.knockX = Math.cos(ka) * COMBAT.knockback;
+    targetEnemy.knockY = Math.sin(ka) * COMBAT.knockback;
+    floatText(game, targetEnemy.x, targetEnemy.y - 26, `-${dmg}`, '#ffb62e');
+    burst(game, targetEnemy.x, targetEnemy.y, '#ffd23c', 10, 140);
     sfx.chop();
     addTrauma(game, 0.32);
     game.freezeT = 0.045;
-    if (targetWolf.hp <= 0) killWolf(game, targetWolf);
+    if (targetEnemy.hp <= 0) killEnemy(game, targetEnemy);
     return;
   }
   // Nodes: harvest the one the player actually clicked — among the nodes in
@@ -211,7 +216,7 @@ function resolveSwing(game) {
       const leftover = addItem(game.inv, node.yieldItem, res.yielded);
       const got = res.yielded - leftover;
       if (got > 0) {
-        floatText(game, node.x, node.y - 30, `+${got} ${node.yieldItem === 'wood' ? 'Wood' : node.yieldItem === 'stone' ? 'Stone' : 'Berries'}`, '#9ec98a');
+        floatText(game, node.x, node.y - 30, `+${got} ${ITEMS[node.yieldItem].name}`, '#9ec98a');
         if (node.yieldItem === 'wood') game.stats.wood += got;
       }
       if (leftover > 0) toast(game, 'Bag full!', '#e07a6a');
@@ -275,11 +280,17 @@ function updatePlaying(game, input, dt) {
   game.phase = phaseFor(game.cycleT);
   if (game.phase !== prevPhase) {
     if (game.phase === 'dusk') {
-      // The pack arrives at dusk.
-      const count = spawnPlan(game.dayNumber).length;
-      const pts = spawnPoints(game.rng, p, count);
-      for (const pt of pts) game.wolves.push(createWolf(pt.x, pt.y));
-      toast(game, `Dusk — ${count} gloomwolves are coming`, '#ffb62e');
+      // The pack arrives at dusk — wolves first, then the round-2 kinds.
+      const kinds = spawnComposition(game.dayNumber);
+      const pts = spawnPoints(game.rng, p, kinds.length);
+      for (let i = 0; i < kinds.length; i++) game.enemies.push(createEnemy(kinds[i], pts[i].x, pts[i].y));
+      const names = { wolf: ['gloomwolf', 'gloomwolves'], pup: ['gloompup', 'gloompups'], spitter: ['spitter', 'spitters'], alpha: ['gloom alpha', 'gloom alphas'] };
+      const tally = {};
+      for (const k of kinds) tally[k] = (tally[k] ?? 0) + 1;
+      const summary = Object.entries(tally)
+        .map(([k, n]) => `${n} ${n > 1 ? names[k][1] : names[k][0]}`)
+        .join(', ');
+      toast(game, `Dusk — ${summary} are coming`, '#ffb62e');
     } else if (game.phase === 'night') {
       sfx.nightSting();
       toast(game, 'Night falls — the gloomwolves hunt!', '#ffb62e');
@@ -328,6 +339,19 @@ function updatePlaying(game, input, dt) {
     return;
   }
 
+  // First step into a new biome announces it (once per biome per game).
+  const biome = biomeAtPoint(game.world, p.x, p.y);
+  if (biome !== 'meadow' && !game.seenBiomes[biome]) {
+    game.seenBiomes[biome] = true;
+    toast(
+      game,
+      biome === 'snow'
+        ? 'The snowfield — frost pines and ice.'
+        : 'The scorched flats — ember crystals glint.',
+      '#ffcf5c',
+    );
+  }
+
   // Swing (buffered press: an early click still fires).
   if (consumeSwing(input) && p.swingT <= 0 && !game.placing && !game.craftOpen) {
     p.swingT = COMBAT.swingTime;
@@ -363,7 +387,7 @@ function updatePlaying(game, input, dt) {
     } else if (game.placing) {
       if (game.placeValid) {
         const kind = game.placing;
-        game.buildings.push({ kind, x: game.mouseWorld.x, y: game.mouseWorld.y, hp: kind === 'wall' ? BUILDINGS.wall.hp : 1 });
+        game.buildings.push({ kind, x: game.mouseWorld.x, y: game.mouseWorld.y, hp: BUILDINGS[kind]?.hp ?? 1 });
         sfx.place();
         toast(game, `${recipeById(kind).name} built`, '#9ec98a');
         game.placing = null;
@@ -394,6 +418,15 @@ function updatePlaying(game, input, dt) {
       sfx.error();
     }
   }
+  if (consumePress(input, 'salve')) {
+    if (removeItem(game.inv, 'frostSalve', 1)) {
+      healPlayer(p, 40);
+      sfx.eat();
+      floatText(game, p.x, p.y - 30, '+40 HP', '#9ec98a');
+    } else {
+      sfx.error();
+    }
+  }
   if (consumePress(input, 'craft')) {
     if (game.placing) refundPlacement(game);
     game.craftOpen = !game.craftOpen;
@@ -402,16 +435,16 @@ function updatePlaying(game, input, dt) {
     game.muted = toggleMute();
   }
 
-  // Wolves.
+  // Enemies.
   const fires = firesOf(game);
   const ctx = { player: p, phase: game.phase, fires, walls: [], spikes: [] };
-  for (const w of game.wolves) {
-    if (w.dead) continue;
-    const events = updateWolf(w, ctx, dt);
-    for (const e of events) {
-      if (e.type === 'bite') {
-        damagePlayer(p, e.dmg);
-        game.lastDamage = 'wolf';
+  for (const e of game.enemies) {
+    if (e.dead) continue;
+    const events = updateEnemy(e, ctx, dt);
+    for (const ev of events) {
+      if (ev.type === 'bite') {
+        damagePlayer(p, ev.dmg);
+        game.lastDamage = 'enemy';
         sfx.bite();
         addTrauma(game, 0.5);
         burst(game, p.x, p.y - 10, '#e05252', 8, 100);
@@ -421,23 +454,34 @@ function updatePlaying(game, input, dt) {
           sfx.lose();
           return;
         }
-      } else if (e.type === 'died') {
-        killWolf(game, w);
+      } else if (ev.type === 'spit') {
+        game.stats.spits++;
+        game.projectiles.push({
+          x: e.x,
+          y: e.y - 8,
+          vx: ev.dx * ENEMIES.spitter.spitSpeed,
+          vy: ev.dy * ENEMIES.spitter.spitSpeed,
+          life: 1.6,
+          dmg: ENEMIES.spitter.spitDmg,
+        });
+        sfx.spit();
+      } else if (ev.type === 'died') {
+        killEnemy(game, e);
       }
     }
-    // Walls block wolves; a wolf pressed against a wall chews through it.
+    // Walls block enemies; one pressed against a wall chews through it.
     for (const b of game.buildings) {
-      if (b.kind !== 'wall') continue;
-      const dx = w.x - b.x;
-      const dy = w.y - b.y;
+      if (b.kind !== 'wall' && b.kind !== 'frostwall') continue;
+      const dx = e.x - b.x;
+      const dy = e.y - b.y;
       const d = Math.hypot(dx, dy);
       if (d < 32 && d > 0.01) {
-        w.x = b.x + (dx / d) * 32;
-        w.y = b.y + (dy / d) * 32;
-        if (w.state === 'chase' || w.state === 'attack') {
-          w.wallT = (w.wallT ?? 0) + dt;
-          if (w.wallT > 1.0) {
-            w.wallT = 0;
+        e.x = b.x + (dx / d) * 32;
+        e.y = b.y + (dy / d) * 32;
+        if (e.state === 'chase' || e.state === 'attack') {
+          e.wallT = (e.wallT ?? 0) + dt;
+          if (e.wallT > 1.0) {
+            e.wallT = 0;
             b.hp -= 10;
             burst(game, b.x, b.y - 10, '#7a5230', 6, 70);
             sfx.chop();
@@ -449,28 +493,51 @@ function updatePlaying(game, input, dt) {
         }
       }
     }
-    // Spikes wound the first wolf that steps on one.
+    // Spike + ember traps wound the first enemy that steps on one.
     for (const b of [...game.buildings]) {
-      if (b.kind !== 'spike' || w.dead) continue;
-      if (Math.hypot(w.x - b.x, w.y - b.y) < 28) {
-        w.hp -= BUILDINGS.spike.damage;
-        w.flashT = 0.2;
-        const ka = Math.atan2(w.y - b.y, w.x - b.x);
-        w.knockX = Math.cos(ka) * 160;
-        w.knockY = Math.sin(ka) * 160;
-        floatText(game, w.x, w.y - 26, `-${BUILDINGS.spike.damage}`, '#ffb62e');
-        burst(game, b.x, b.y - 6, '#8a5a2e', 8, 90);
+      if ((b.kind !== 'spike' && b.kind !== 'emberTrap') || e.dead) continue;
+      if (Math.hypot(e.x - b.x, e.y - b.y) < 28) {
+        const dmg = BUILDINGS[b.kind].damage;
+        e.hp -= dmg;
+        e.flashT = 0.2;
+        const ka = Math.atan2(e.y - b.y, e.x - b.x);
+        e.knockX = Math.cos(ka) * 160;
+        e.knockY = Math.sin(ka) * 160;
+        floatText(game, e.x, e.y - 26, `-${dmg}`, '#ffb62e');
+        burst(game, b.x, b.y - 6, b.kind === 'emberTrap' ? '#ff9a3c' : '#8a5a2e', 8, 90);
         game.buildings = game.buildings.filter((x) => x !== b);
-        if (w.hp <= 0) killWolf(game, w);
+        if (e.hp <= 0) killEnemy(game, e);
       }
     }
   }
-  // Fled wolves that ran far away leave the map.
-  game.wolves = game.wolves.filter((w) => {
-    if (w.dead) return false;
-    if (w.state === 'flee' && Math.hypot(w.x - p.x, w.y - p.y) > 950) return false;
+  // Fled enemies that ran far away leave the map.
+  game.enemies = game.enemies.filter((e) => {
+    if (e.dead) return false;
+    if (e.state === 'flee' && Math.hypot(e.x - p.x, e.y - p.y) > 950) return false;
     return true;
   });
+
+  // Spitter globs fly straight, sting the player, and fade.
+  for (const pr of game.projectiles) {
+    pr.x += pr.vx * dt;
+    pr.y += pr.vy * dt;
+    pr.life -= dt;
+    if (Math.hypot(pr.x - p.x, pr.y - p.y) < 22) {
+      damagePlayer(p, pr.dmg);
+      game.lastDamage = 'enemy';
+      sfx.hurt();
+      addTrauma(game, 0.3);
+      burst(game, p.x, p.y - 10, '#7dc24a', 6, 90);
+      pr.life = 0;
+      if (!p.alive) {
+        game.state = 'dead';
+        game.deathCause = 'Torn apart by gloomwolves.';
+        sfx.lose();
+        return;
+      }
+    }
+  }
+  game.projectiles = game.projectiles.filter((pr) => pr.life > 0);
 
   updateWorld(game.world, dt);
   game.hasAxe = countItem(game.inv, 'axe') > 0;
@@ -496,6 +563,8 @@ function updatePlaying(game, input, dt) {
   if (game.phase === 'dusk') game.objective = 'Dusk — night is coming. Get to your fire!';
   else if (game.phase === 'night') game.objective = `Night ${game.dayNumber} of ${NIGHTS_TO_WIN} — survive till dawn. Firelight keeps wolves off.`;
   else if (game.phase === 'dawn') game.objective = 'Dawn breaks — gather, craft, fortify.';
+  else if (game.dayNumber === 2) game.objective = 'Day 2 — frostwood in the snowfield north, ember in the scorched south-east.';
+  else if (game.dayNumber === 3) game.objective = 'Day 3 — the alpha hunts tonight. Fortify!';
   else game.objective = `Day ${game.dayNumber} — gather wood & stone. Craft a campfire before dark (C).`;
 
   // Camera follows the player; trauma shake is a visual offset only.
@@ -533,6 +602,12 @@ export function boot() {
         unlockAudio();
         sfx.daySting();
       }
+    },
+    // Spawn an enemy of `kind` at an offset from the player (playtest only).
+    spawn(kind, dx, dy) {
+      const e = createEnemy(kind, game.player.x + dx, game.player.y + dy);
+      game.enemies.push(e);
+      return e.id;
     },
   };
 

@@ -1,9 +1,36 @@
 // The valley: deterministic terrain + resource nodes from a seed.
-// Tile ids: 0 grass, 1 grass (dark variant), 2 dirt path, 3 water, 4 sand shore.
+// Tile ids: 0 grass, 1 grass (dark variant), 2 dirt path, 3 water, 4 sand
+// shore, 5 snow, 6 snow (dark variant), 7 scorched, 8 scorched (dark).
+// Biomes (round 2): a snowfield in the north (frost pines + ice rocks) and
+// scorched flats in the south-east (ember crystals).
 // Nodes: trees, rocks, berry bushes. Depleted nodes regrow on a timer so the
 // map is never stripped bare (survival-crafting gotcha: no regrowth, players quit).
-import { TILE, WORLD_W, WORLD_H, GATHER } from './config.js';
+import { TILE, WORLD_W, WORLD_H, GATHER, SNOW, SCORCH } from './config.js';
 import { makeRng } from './random.js';
+
+/** Collision radius of a node by kind (bushes + ember crystals are walkable). */
+export function nodeRadius(kind) {
+  if (kind === 'rock' || kind === 'icerock') return 22;
+  if (kind === 'tree' || kind === 'frostpine') return 20;
+  if (kind === 'embercrystal') return 14;
+  return 16;
+}
+
+/** Biome of a tile: 'snow' | 'scorched' | 'meadow'. Water/sand read as meadow. */
+export function biomeAt(world, tx, ty) {
+  const t = world.tiles[ty * world.width + tx];
+  if (t === 5 || t === 6) return 'snow';
+  if (t === 7 || t === 8) return 'scorched';
+  return 'meadow';
+}
+
+/** Biome under a world point (pixel coords). */
+export function biomeAtPoint(world, x, y) {
+  const tx = Math.floor(x / TILE);
+  const ty = Math.floor(y / TILE);
+  if (tx < 0 || ty < 0 || tx >= world.width || ty >= world.height) return 'meadow';
+  return biomeAt(world, tx, ty);
+}
 
 export function tileAt(world, x, y) {
   const tx = Math.floor(x / TILE);
@@ -31,7 +58,7 @@ export function isBlocked(world, x, y, r) {
     }
   }
   for (const n of world.nodes) {
-    if (!n.alive || n.kind === 'bush') continue;
+    if (!n.alive || n.kind === 'bush' || n.kind === 'embercrystal') continue;
     const dx = x - n.x;
     const dy = y - n.y;
     const rr = r + n.r * 0.55;
@@ -120,6 +147,22 @@ export function generateWorld(seed) {
       else if (d <= 1.35) tiles[ty * width + tx] = 4;
     }
   }
+  // Snowfield in the north + scorched flats in the south-east. Painted after
+  // the pond and never over water or sand.
+  const paintBiome = (shape, baseId) => {
+    for (let ty = 0; ty < height; ty++) {
+      for (let tx = 0; tx < width; tx++) {
+        const dx = (tx - shape.cx) / shape.rx;
+        const dy = (ty - shape.cy) / shape.ry;
+        if (dx * dx + dy * dy > 1) continue;
+        const cur = tiles[ty * width + tx];
+        if (cur === 3 || cur === 4) continue;
+        tiles[ty * width + tx] = rng.chance(0.24) ? baseId + 1 : baseId;
+      }
+    }
+  };
+  paintBiome(SNOW, 5);
+  paintBiome(SCORCH, 7);
   // A dirt path from the spawn clearing to the pond, for readability.
   const spawn = { x: (width / 2 + 0.5) * TILE, y: (height / 2 + 0.5) * TILE };
   const pathTx = Math.floor(spawn.x / TILE);
@@ -165,7 +208,7 @@ export function generateWorld(seed) {
         kind,
         x,
         y,
-        r: kind === 'tree' ? 20 : kind === 'rock' ? 22 : 16,
+        r: nodeRadius(kind),
         maxHits: spec.hits,
         hitsLeft: spec.hits,
         yieldItem: spec.item,
@@ -178,9 +221,44 @@ export function generateWorld(seed) {
       placed++;
     }
   };
+  // Same as place(), but the node must land on a tile of `biome`.
+  const placeOn = (kind, count, biome) => {
+    let placed = 0;
+    let guard = 0;
+    while (placed < count && guard++ < count * 60) {
+      const x = rng.range(1.5, width - 1.5) * TILE;
+      const y = rng.range(1.5, height - 1.5) * TILE;
+      const tx = Math.floor(x / TILE);
+      const ty = Math.floor(y / TILE);
+      if (biomeAt({ width, height, tiles }, tx, ty) !== biome) continue;
+      if (!clearOfSpawn(x, y, 3 * TILE)) continue;
+      if (nodes.some((n) => (n.x - x) ** 2 + (n.y - y) ** 2 < 46 * 46)) continue;
+      const spec = GATHER[kind];
+      nodes.push({
+        id: id++,
+        kind,
+        x,
+        y,
+        r: nodeRadius(kind),
+        maxHits: spec.hits,
+        hitsLeft: spec.hits,
+        yieldItem: spec.item,
+        yieldCount: spec.yield,
+        respawn: spec.respawn,
+        respawnIn: 0,
+        alive: true,
+        sway: rng.range(0, Math.PI * 2),
+      });
+      placed++;
+    }
+    return placed;
+  };
   place('tree', 64, true);
   place('rock', 18, false);
   place('bush', 16, true);
+  placeOn('frostpine', 18, 'snow');
+  placeOn('icerock', 8, 'snow');
+  placeOn('embercrystal', 10, 'scorched');
 
   // A few starter nodes near spawn so the first minute teaches gathering.
   const starters = [
